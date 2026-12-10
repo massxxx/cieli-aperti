@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Cieli Aperti</title>
+<meta name="claude:search" content="Simulatore di volo 3D in stile GeoFS: si pilota un aereo da turismo, un aereo di linea, un caccia acrobatico o un elicottero tra aeroporti veri come Parma, Bologna e Milano. Ha cabina con strumenti, visuale esterna, giorno e notte, meteo, guasti, suoni e volo con altri giocatori. Si gioca con tastiera, joystick sullo schermo, inclinazione del telefono o gamepad.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: sala piloti di un piccolo aeroporto, pratica e luminosa
+   IDEA: la scheda di volo appoggiata sul cruscotto, con l'orizzonte dietro
+   PICTURE: cielo all'alba sopra l'Appennino con la pista che si apre in prospettiva
+   COLOUR and TYPE: azzurro cielo profondo, bianco, arancio segnale #ff6a1a; Barlow Condensed per le etichette, Barlow per il testo
+   LAYOUT: gioco a tutto schermo, menu a due colonne che si impila sotto i 760px */
+:root{color-scheme:light dark;--sky:#13427a;--sky2:#2d79c2;--ink:#0f1a2a;--paper:light-dark(#f5f7fa,#101826);--card:light-dark(#ffffff,#17223a);--line:light-dark(#d5dde8,#2a3958);--txt:light-dark(#122036,#e8eef8);--mute:light-dark(#5a6b84,#9fb0cb);--sig:#ff6a1a;--ok:#2fbf71}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#0a1220;color:var(--txt);font:16px/1.5 Barlow,system-ui,sans-serif}
+button,select,input{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#gl,#hud{position:fixed;inset:0;width:100%;height:100%;display:block}
+#hud{pointer-events:none}
+.ov{position:fixed;inset:0;z-index:20;display:none}
+.ov.on{display:block}
+.btn{min-height:44px;padding:10px 18px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-family:'Barlow Condensed',sans-serif;font-weight:600;font-size:18px;letter-spacing:.01em}
+.btn:focus-visible,.chip:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--sig);outline-offset:2px}
+.btn.go{background:var(--sig);border-color:var(--sig);color:#fff}
+.btn.ghost{background:transparent}
+</style>
+<canvas id="gl"></canvas>
+<canvas id="hud"></canvas>
+
+<!-- MENU INIZIALE -->
+<style>
+#menu{background:var(--paper);overflow-y:auto}
+.mwrap{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);min-height:100%}
+.poster{position:relative;background:linear-gradient(#0d2c58,#2a6fb5 55%,#f3b07a);color:#fff;padding:clamp(22px,4vw,48px);display:flex;flex-direction:column;justify-content:flex-end;min-height:300px;overflow:hidden}
+.poster svg{position:absolute;inset:0;width:100%;height:100%}
+.poster h1{position:relative;margin:0;font:700 clamp(42px,6vw,72px)/1 'Barlow Condensed',sans-serif;letter-spacing:-.01em}
+.poster p{position:relative;margin:10px 0 0;max-width:34em;font-size:17px;color:#eaf2ff}
+.panel{padding:clamp(18px,3vw,40px);display:flex;flex-direction:column;gap:16px}
+.lbl{font:600 15px 'Barlow Condensed',sans-serif;color:var(--mute);margin:0 0 6px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.chip{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:8px 12px;cursor:pointer;text-align:left}
+.chip[aria-pressed=true]{border-color:var(--sig);box-shadow:inset 0 0 0 2px var(--sig)}
+.acs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.ac{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px}
+.ac svg{width:100%;height:38px}
+.ac b{font:600 17px/1.1 'Barlow Condensed',sans-serif}
+.ac small{color:var(--mute);font-size:13px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+select,input[type=text]{width:100%;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:8px 10px;font-size:16px}
+input[type=range]{width:100%;accent-color:var(--sig);min-height:32px}
+.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:4px}
+.acts .go{flex:1 1 180px;font-size:22px}
+.note{font-size:14px;color:var(--mute);margin:0}
+@media(max-width:760px){.mwrap{grid-template-columns:1fr}.poster{min-height:210px}.acs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<div id="menu" class="ov on" role="dialog" aria-label="Prepara il volo">
+ <div class="mwrap">
+  <div class="poster">
+   <svg viewBox="0 0 600 500" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs><radialGradient id="sun" cx="70%" cy="70%" r="40%"><stop offset="0" stop-color="#fff4d6"/><stop offset=".25" stop-color="#ffd08a" stop-opacity=".8"/><stop offset="1" stop-color="#ffb070" stop-opacity="0"/></radialGradient>
+    <linearGradient id="m1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f6f9a"/><stop offset="1" stop-color="#2f4c74"/></linearGradient>
+    <linearGradient id="m2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c4766"/><stop offset="1" stop-color="#1b2f48"/></linearGradient>
+    <linearGradient id="gr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3d5a3a"/><stop offset="1" stop-color="#1e3020"/></linearGradient></defs>
+    <rect width="600" height="500" fill="url(#sun)"/>
+    <g fill="#fff" opacity=".55"><ellipse cx="120" cy="120" rx="80" ry="14"/><ellipse cx="170" cy="112" rx="50" ry="12"/><ellipse cx="470" cy="80" rx="70" ry="10"/></g>
+    <path d="M0 330 L60 300 L120 318 L190 270 L250 305 L320 262 L390 300 L450 280 L520 310 L600 290 L600 500 L0 500Z" fill="url(#m1)"/>
+    <path d="M0 360 L80 335 L150 352 L230 322 L300 348 L380 330 L470 350 L540 336 L600 345 L600 500 L0 500Z" fill="url(#m2)"/>
+    <path d="M0 380 L600 372 L600 500 L0 500Z" fill="url(#gr)"/>
+    <path d="M268 380 L332 380 L470 500 L130 500Z" fill="#30343b"/>
+    <path d="M298 386 L302 386 L304 398 L296 398Z M296 410 L304 410 L307 430 L293 430Z M292 446 L308 446 L313 480 L287 480Z" fill="#f2f2f2"/>
+    <g transform="translate(430 78) rotate(-8) scale(.85)" fill="#fff"><path d="M-60 0 Q-58 -6 -40 -7 L50 -6 Q64 -5 70 0 Q64 5 50 6 L-40 7 Q-58 6 -60 0Z"/><path d="M-6 -6 L22 -46 L34 -46 L18 -6Z M-6 6 L22 46 L34 46 L18 6Z" opacity=".9"/><path d="M-52 -5 L-62 -26 L-54 -26 L-40 -6Z"/><rect x="58" y="-3" width="6" height="6" fill="#ff6a1a"/></g>
+   </svg>
+   <h1>Cieli Aperti</h1>
+   <p>Simulatore di volo: scegli l'aereo, parti da un aeroporto vero e porta a terra il volo dove vuoi.</p>
+  </div>
+  <div class="panel">
+   <div><p class="lbl">Tipo di volo</p>
+    <div class="seg" id="modeSeg"><button class="chip" data-m="free">Volo libero</button><button class="chip" data-m="route">Da aeroporto ad aeroporto</button></div></div>
+   <div><p class="lbl">Aereo</p><div class="acs" id="acList"></div></div>
+   <div class="row">
+    <label><p class="lbl">Partenza</p><select id="selFrom"></select></label>
+    <label id="toWrap"><p class="lbl">Arrivo</p><select id="selTo"></select></label>
+    <label id="startWrap"><p class="lbl">Si parte</p><select id="selStart"><option value="runway">In pista, fermo</option><option value="air">In volo, verso la pista</option></select></label>
+   </div>
+   <div class="row">
+    <label><p class="lbl">Ora di partenza: <span id="hourTxt">10:00</span></p><input type="range" id="selHour" min="0" max="23.75" step="0.25" value="10"></label>
+    <label><p class="lbl">Meteo</p><select id="selWx"><option value="sereno">Sereno</option><option value="poco">Poco nuvoloso</option><option value="nuvoloso">Nuvoloso e ventoso</option><option value="pioggia">Pioggia</option><option value="temporale">Temporale</option><option value="nebbia">Nebbia</option><option value="caso">A caso</option></select></label>
+   </div>
+   <label><p class="lbl">Nome pilota (lo vedono gli altri giocatori)</p><input type="text" id="selName" maxlength="16" placeholder="Pilota"></label>
+   <div class="acts"><button class="btn go" id="goBtn">Decolla</button><button class="btn" id="setBtn1">Impostazioni</button><button class="btn" id="helpBtn1">Comandi</button></div>
+   <p class="note" id="mapNote">Controllo la connessione alle mappe…</p>
+  </div>
+ </div>
+</div>
+
+<!-- COMANDI A SCHERMO -->
+<style>
+#touch{position:fixed;inset:0;z-index:5;pointer-events:none;display:none}
+#touch.on{display:block}
+#touch>*{pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
+#stick{position:absolute;left:max(18px,env(safe-area-inset-left));bottom:22px;width:150px;height:150px;border-radius:50%;background:rgba(10,20,36,.35);border:2px solid rgba(255,255,255,.35)}
+#knob{position:absolute;left:50%;top:50%;width:62px;height:62px;margin:-31px;border-radius:50%;background:rgba(255,255,255,.75);box-shadow:0 2px 8px rgba(0,0,0,.4)}
+#thrBox{position:absolute;right:max(18px,env(safe-area-inset-right));bottom:22px;width:64px;height:190px;border-radius:14px;background:rgba(10,20,36,.35);border:2px solid rgba(255,255,255,.35)}
+#thrFill{position:absolute;left:0;right:0;bottom:0;border-radius:0 0 12px 12px;background:rgba(255,106,26,.55)}
+#thrTxt{position:absolute;top:6px;left:0;right:0;text-align:center;color:#fff;font:600 14px 'Barlow Condensed',sans-serif;text-shadow:0 1px 2px #000}
+.tb{position:absolute;min-width:52px;min-height:44px;padding:6px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.4);background:rgba(10,20,36,.5);color:#fff;font:600 15px 'Barlow Condensed',sans-serif}
+.tb.act{background:rgba(255,106,26,.75)}
+#rudL{right:calc(max(18px,env(safe-area-inset-right)) + 140px);bottom:22px}
+#rudR{right:calc(max(18px,env(safe-area-inset-right)) + 80px);bottom:22px}
+#brk{right:calc(max(18px,env(safe-area-inset-right)) + 80px);bottom:76px;min-width:112px}
+#tbar{position:fixed;top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));z-index:6;display:none;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:70vw}
+#tbar.on{display:flex}
+#tbar .tb{position:static}
+</style>
+<div id="touch">
+ <div id="stick"><div id="knob"></div></div>
+ <div id="thrBox"><div id="thrFill"></div><div id="thrTxt">MOTORE</div></div>
+ <button class="tb" id="rudL" aria-label="Timone a sinistra">◀</button>
+ <button class="tb" id="rudR" aria-label="Timone a destra">▶</button>
+ <button class="tb" id="brk">Freni</button>
+</div>
+<div id="tbar">
+ <button class="tb" data-a="gear">Carrello</button>
+ <button class="tb" data-a="flapDn">Flap +</button>
+ <button class="tb" data-a="flapUp">Flap −</button>
+ <button class="tb" data-a="view">Vista</button>
+ <button class="tb" data-a="map">Mappa</button>
+ <button class="tb" data-a="restart" id="restartBtn" hidden>Riavvia motore</button>
+ <button class="tb" data-a="pause">Pausa</button>
+</div>
+
+<!-- PANNELLI -->
+<style>
+.sheet{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,94vw);max-height:92vh;overflow-y:auto;background:var(--paper);border-radius:16px;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.ov.dim{background:rgba(5,10,20,.55)}
+.sheet h2{margin:0 0 4px;font:700 32px/1.05 'Barlow Condensed',sans-serif}
+.sheet h3{margin:18px 0 6px;font:600 19px 'Barlow Condensed',sans-serif;color:var(--mute)}
+.sheet .acts{margin-top:16px}
+.tg{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:46px;border-bottom:1px solid var(--line)}
+.tg span{flex:1}
+.tg select{width:auto;min-width:9em}
+.sw{appearance:none;width:52px;height:30px;border-radius:15px;background:var(--line);position:relative;cursor:pointer;flex:none;margin:0}
+.sw::after{content:'';position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .15s}
+.sw:checked{background:var(--sig)}.sw:checked::after{left:25px}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:15px}
+.keys kbd{font:600 14px 'Barlow Condensed',sans-serif;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:2px 7px;white-space:nowrap}
+.stats{display:grid;grid-template-columns:1fr auto;gap:2px 16px;margin:12px 0 0}
+.stats dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.stats dt{color:var(--mute)}
+#toast{position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:15;background:rgba(10,20,36,.82);color:#fff;padding:10px 18px;border-radius:12px;font:600 20px 'Barlow Condensed',sans-serif;opacity:0;transition:opacity .3s;pointer-events:none;text-align:center;max-width:90vw}
+#toast.on{opacity:1}
+#load{position:fixed;left:50%;bottom:18%;transform:translateX(-50%);z-index:15;background:rgba(10,20,36,.82);color:#fff;padding:12px 20px;border-radius:12px;font:600 18px 'Barlow Condensed',sans-serif;display:none}
+#load.on{display:block}
+#mapov canvas{position:absolute;inset:0;width:100%;height:100%}
+#mapClose{position:absolute;top:max(12px,env(safe-area-inset-top));right:12px}
+#mapZoom{position:absolute;top:max(12px,env(safe-area-inset-top));right:120px}
+</style>
+<div id="pause" class="ov dim"><div class="sheet">
+ <h2>Pausa</h2><p class="note" id="pauseInfo"></p>
+ <div class="acts"><button class="btn go" id="resumeBtn">Riprendi</button><button class="btn" id="setBtn2">Impostazioni</button><button class="btn" id="helpBtn2">Comandi</button></div>
+ <h3>Guasti ed emergenze</h3>
+ <div class="acts" id="failBtns"><button class="btn" data-f="engine">Spegni il motore</button><button class="btn" data-f="leak">Perdita di carburante</button><button class="btn" data-f="inst">Strumento guasto</button><button class="btn" data-f="gear">Carrello bloccato</button><button class="btn" data-f="fix">Ripara e rifornisci</button></div>
+ <h3>Volo</h3>
+ <div class="acts"><button class="btn" id="retryBtn">Ricomincia questo volo</button><button class="btn" id="menuBtn">Nuovo volo</button></div>
+</div></div>
+
+<div id="settings" class="ov dim"><div class="sheet">
+ <h2>Impostazioni</h2><p class="note">Tutto si può accendere e spegnere. Le scelte restano salvate su questo dispositivo.</p>
+ <div id="setList"></div>
+ <div class="acts"><button class="btn go" id="setClose">Fatto</button><button class="btn" id="calBtn">Centra l'inclinazione</button></div>
+</div></div>
+
+<div id="help" class="ov dim"><div class="sheet">
+ <h2>Comandi</h2>
+ <h3>Tastiera</h3>
+ <div class="keys">
+  <kbd>↑ ↓ / W S</kbd><span>Muso giù / muso su (↑ spinge la cloche in avanti)</span>
+  <kbd>← → / A D</kbd><span>Inclina a sinistra / a destra</span>
+  <kbd>Q E</kbd><span>Timone (pedali) a sinistra / a destra</span>
+  <kbd>+ − / PagSu PagGiù</kbd><span>Motore (nell'elicottero: collettivo)</span>
+  <kbd>G</kbd><span>Carrello su/giù</span>
+  <kbd>F / Maiusc+F</kbd><span>Flap giù / su</span>
+  <kbd>B o Spazio</kbd><span>Freni (tieni premuto)</span>
+  <kbd>[ ]</kbd><span>Trim del muso</span>
+  <kbd>V</kbd><span>Cambia visuale (cabina, dietro, libera, da terra)</span>
+  <kbd>M</kbd><span>Mappa</span>
+  <kbd>I</kbd><span>Prova a riavviare il motore</span>
+  <kbd>P / Esc</kbd><span>Pausa</span>
+ </div>
+ <h3>Telefono</h3>
+ <p class="note">Joystick a sinistra per inclinare e cabrare, barra a destra per il motore, frecce per il timone. Con «Pilota inclinando il telefono» il telefono fa da cloche: tienilo in orizzontale e premi «Centra l'inclinazione».</p>
+ <h3>Gamepad o joystick</h3>
+ <p class="note">Levetta sinistra: inclinazione e beccheggio. Levetta destra: timone. Grilletti: motore. A freni, B carrello, X flap, Y visuale. Per un joystick da volo con manetta scegli «Joystick da volo» nelle impostazioni.</p>
+ <h3>Atterrare</h3>
+ <p class="note">Riduci il motore, abbassa flap e carrello, allineati alla pista e scendi piano: sotto 300 piedi al minuto l'atterraggio è morbido.</p>
+ <div class="acts"><button class="btn go" id="helpClose">Ho capito</button></div>
+</div></div>
+
+<div id="result" class="ov dim"><div class="sheet">
+ <h2 id="resTitle"></h2><p class="note" id="resText"></p>
+ <dl class="stats" id="resStats"></dl>
+ <div class="acts"><button class="btn go" id="resNew">Nuovo volo</button><button class="btn" id="resRetry">Ripeti</button><button class="btn" id="resCont">Continua a volare</button></div>
+</div></div>
+
+<div id="mapov" class="ov" style="background:#0c1a2e"><canvas id="mapCv"></canvas><button class="btn" id="mapZoom">Italia</button><button class="btn" id="mapClose">Chiudi</button></div>
+<div id="toast"></div>
+<div id="load"></div>
+
+<script src="three.min.js"></script>
+<script src="world.js"></script>
+<script src="aircraft.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
